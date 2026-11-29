@@ -1,0 +1,7 @@
+def --env --wrapped {s} [...args] {{
+  let cspath = (cs search --print {s} ...$args)
+  if ($cspath | is-empty) {{
+    return
+  }}
+  cd $cspath
+}}

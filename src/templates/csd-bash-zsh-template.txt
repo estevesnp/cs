@@ -1,6 +1,6 @@
-PLACEHOLDERNAME() {
+{s}() {{
   local cspath
-  cspath=$(cs search --print "$@") || return
+  cspath=$(cs search --print {s} "$@") || return
   [ -n "$cspath" ] || return
   builtin cd -- "$cspath" || return
-}
+}}

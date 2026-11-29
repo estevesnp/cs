@@ -227,6 +227,7 @@ current shell integrations:
 
 - `csd` - cd to chosen project using `cs search --print`
   - the function can be renamed by pasing the `--csd <name>` flag
+  - custom flags can be added by passing the `--csd-flags <flags>` flag
 
 ### setting up shell integration
 
@@ -400,8 +401,13 @@ shell:
   arguments:
     shell                     shell to print integrations for. if no shell is
                               provided, tries using SHELL from the environment.
+                              currently provides the 'csd' function, for
+                              changing directories using 'cs'.
                               supported shells: bash, zsh, fish, nu
 
   flags:
-    --csd <name>              rename function to cd to cs selection
+    --csd <name>              rename 'csd' function
+
+    --csd-flags <flags>       flags passed alongside 'cs search --print' on the
+                              'csd' function
 ```

@@ -242,10 +242,15 @@ const usage =
     \\  arguments:
     \\    shell                     shell to print integrations for. if no shell is
     \\                              provided, tries using SHELL from the environment.
+    \\                              currently provides the 'csd' function, for
+    \\                              changing directories using 'cs'.
     \\                              supported shells: bash, zsh, fish, nu
     \\
     \\  flags:
-    \\    --csd <name>              rename function to cd to cs selection
+    \\    --csd <name>              rename 'csd' function
+    \\
+    \\    --csd-flags <flags>       flags passed alongside 'cs search --print' on the
+    \\                              'csd' function
     \\
 ;
 
@@ -305,6 +310,7 @@ const Shell = enum {
 const ShellOpts = struct {
     shell: ?Shell,
     csd_name: ?[]const u8,
+    csd_flags: ?[]const u8,
 };
 
 fn parseArgs(arena: Allocator, w: *Io.Writer, args: []const []const u8) CmdError!Cmd {
@@ -550,6 +556,7 @@ fn parseShell(it: *Iter, w: *Io.Writer) CmdError!ShellOpts {
     var opts: ShellOpts = .{
         .shell = null,
         .csd_name = null,
+        .csd_flags = null,
     };
 
     while (it.next()) |arg| {
@@ -560,10 +567,14 @@ fn parseShell(it: *Iter, w: *Io.Writer) CmdError!ShellOpts {
             continue;
         }
 
-        if (opts.shell != null) return usageError(w, "multiple shells provided", .{});
+        if (try getNamedArg(w, it, arg, &.{"--csd-flags"})) |named| {
+            opts.csd_flags = named;
+            continue;
+        }
 
-        const stripped_shell = mem.cutPrefix(u8, arg, "--") orelse arg;
-        opts.shell = std.meta.stringToEnum(Shell, stripped_shell) orelse
+        if (mem.startsWith(u8, arg, "-")) return usageError(w, "invalid flag: {q}", .{arg});
+
+        opts.shell = std.meta.stringToEnum(Shell, arg) orelse
             return usageError(w, "unsupported shell: {q}", .{arg});
     }
 
@@ -1239,20 +1250,18 @@ fn handleShell(ctx: Ctx, opts: ShellOpts) !void {
         try ctx.exit("could not determine shell. provide one after the 'shell' subcommand", .{});
 
     const csd_name = opts.csd_name orelse "csd";
+    const search_flags = opts.csd_flags orelse "";
 
-    const template = switch (shell) {
-        .bash, .zsh => @embedFile("data/csd.bash.zsh"),
-        .fish => @embedFile("data/csd.fish"),
-        .nu => @embedFile("data/csd.nu"),
-    };
+    switch (shell) {
+        inline else => |s| {
+            const template = switch (s) {
+                .bash, .zsh => @embedFile("templates/csd-bash-zsh-template.txt"),
+                .fish => @embedFile("templates/csd-fish-template.txt"),
+                .nu => @embedFile("templates/csd-nu-template.txt"),
+            };
 
-    const function_placeholder = "PLACEHOLDERNAME";
-    var it = mem.splitSequence(u8, template, function_placeholder);
-
-    ctx.stdoutW().writeAll(it.next().?) catch return ctx.stdoutErr();
-    while (it.next()) |seq| {
-        ctx.stdoutW().writeAll(csd_name) catch return ctx.stdoutErr();
-        ctx.stdoutW().writeAll(seq) catch return ctx.stdoutErr();
+            ctx.stdoutW().print(template, .{ csd_name, search_flags }) catch return ctx.stdoutErr();
+        },
     }
 
     try ctx.stdout.flush();

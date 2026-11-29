@@ -1,0 +1,5 @@
+function {s}
+    set -l cspath (cs search --print {s} $argv); or return
+    test -n "$cspath"; or return
+    cd -- $cspath
+end
