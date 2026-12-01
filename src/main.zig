@@ -1255,9 +1255,9 @@ fn handleShell(ctx: Ctx, opts: ShellOpts) !void {
     switch (shell) {
         inline else => |s| {
             const template = switch (s) {
-                .bash, .zsh => @embedFile("templates/csd-bash-zsh-template.txt"),
-                .fish => @embedFile("templates/csd-fish-template.txt"),
-                .nu => @embedFile("templates/csd-nu-template.txt"),
+                .bash, .zsh => @embedFile("templates/csd-bash-zsh.template"),
+                .fish => @embedFile("templates/csd-fish.template"),
+                .nu => @embedFile("templates/csd-nu.template"),
             };
 
             ctx.stdoutW().print(template, .{ csd_name, search_flags }) catch return ctx.stdoutErr();
