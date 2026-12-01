@@ -100,7 +100,7 @@ fn handleTmuxSession(
     }
 
     return process.replace(io, .{
-        .argv = &.{ "tmux", "switch", "-t", session_name },
+        .argv = &.{ "tmux", "switch-client", "-t", session_name },
     });
 }
 
