@@ -790,6 +790,7 @@ fn searchBlocking(ctx: Ctx, opts: WalkOpts, preview: []const u8) !?[]const u8 {
 
     var fzf_proc: FzfProc = undefined;
     try fzf_proc.init(io, preview, opts.query, opts.fullscreen);
+    defer fzf_proc.deinit(io);
 
     for (projects) |project| {
         fzf_proc.stdin.interface.writeAll(project) catch return fzf_proc.stdin.err.?;
@@ -813,6 +814,7 @@ fn searchConcurrent(ctx: Ctx, opts: WalkOpts, preview: []const u8, reporter: *Io
 
     var fzf_proc: FzfProc = undefined;
     try fzf_proc.init(io, preview, opts.query, opts.fullscreen);
+    defer fzf_proc.deinit(io);
 
     var queue_buf: [10][]const u8 = undefined;
     var project_queue: Io.Queue([]const u8) = .init(&queue_buf);
@@ -948,6 +950,16 @@ const FzfProc = struct {
 
         self.proc.stdin = null;
     }
+
+    fn deinit(self: *FzfProc, io: Io) void {
+        const pid = self.proc.id orelse return;
+        defer self.proc.kill(io);
+        if (is_windows) return;
+
+        // let fzf restore the terminal state via graceful shutdown
+        std.posix.kill(pid, .TERM) catch return;
+        _ = self.proc.wait(io) catch return;
+    }
 };
 
 const FzfSpawnError = error{FzfNotFound} || process.SpawnError;
@@ -999,8 +1011,6 @@ fn extractFzfSelection(
     fzf_proc: *process.Child,
     fzf_stdout: *Io.File.Reader,
 ) FzfExtractError!?[]const u8 {
-    errdefer fzf_proc.kill(io);
-
     const selection = fzf_stdout.interface.takeDelimiterExclusive('\n') catch |err| switch (err) {
         error.EndOfStream => null,
         error.ReadFailed => return fzf_stdout.err.?,
