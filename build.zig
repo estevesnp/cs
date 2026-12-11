@@ -116,18 +116,25 @@ fn getVersion(b: *std.Build) std.SemanticVersion {
 
     b.dependOnFileContents(b.path(".git/logs/HEAD"));
 
-    const res = b.runFallible(&.{ "git", "rev-parse", "--short", "HEAD" }, .{});
-    if (res != .success) {
-        std.log.err("error fetching git hash ({t}). defaulting to version from build.zig.zon", .{res});
+    const hash = runTrimmed(b, &.{ "git", "rev-parse", "--short", "HEAD" }) orelse
         return default_version;
-    }
+    const commit_height = runTrimmed(b, &.{ "git", "rev-list", "--count", "HEAD" });
 
-    const hash = std.mem.trimEnd(u8, res.success, "\r\n");
     return .{
         .major = cs_version.major,
         .minor = cs_version.minor,
         .patch = cs_version.patch,
-        .pre = "dev",
+        .pre = if (commit_height) |height| b.fmt("dev.{s}", .{height}) else "dev",
         .build = hash,
+    };
+}
+
+fn runTrimmed(b: *std.Build, argv: []const []const u8) ?[]const u8 {
+    return switch (b.runFallible(argv, .{})) {
+        .success => |s| std.mem.trimEnd(u8, s, "\r\n"),
+        else => |e| {
+            std.log.warn("'{f}' failed: {t}", .{ std.zig.SubprocessCommand{ .argv = argv }, e });
+            return null;
+        },
     };
 }
