@@ -20,7 +20,7 @@
         "blocking"
       ],
       "default": "concurrent",
-      "description": "strategy between walking the filesystem and spawning fzf"
+      "description": "strategy between walking the filesystem and opening the picker"
     },
     "action": {
       "type": "string",
@@ -55,7 +55,7 @@
     "preview": {
       "type": "string",
       "default": "ls {}",
-      "description": "fzf previewer for projects"
+      "description": "command to preview the selected project"
     },
     "continue_on_marker": {
       "type": "boolean",
@@ -65,7 +65,7 @@
     "fullscreen": {
       "type": "boolean",
       "default": false,
-      "description": "fullscreen fzf picker"
+      "description": "fullscreen picker"
     }
   }
 }

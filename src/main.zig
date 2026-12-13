@@ -1,4 +1,5 @@
 const std = @import("std");
+pub const std_options: std.Options = .{ .log_scope_levels = &.{.{ .scope = .vaxis, .level = .warn }} };
 const builtin = @import("builtin");
 const options = @import("options");
 const cfg = @import("config.zig");
@@ -137,9 +138,9 @@ const usage =
     \\    -s, --strategy <strat>    strategy for how to search for projects.
     \\                              concurrent: search for projects and attempt to
     \\                                          match while also displaying paths
-    \\                                          inside fzf
+    \\                                          inside the picker
     \\                              blocking:   first search for projects and then
-    \\                                          spawn fzf if no match is found
+    \\                                          open the picker if no match is found
     \\                              the option can be chosen directly, e.g. --blocking
     \\                              options: concurrent (default), blocking
     \\
@@ -151,10 +152,10 @@ const usage =
     \\    --match <mode>            how to handle an exact project match for a query.
     \\                              a match is when the query is the same as a project
     \\                              name and it is unique between all found projects.
-    \\                              auto:   skip the fzf picker on an exact match
-    \\                              ignore: never skip the fzf picker, only pre-fill
+    \\                              auto:   skip the picker on an exact match
+    \\                              ignore: never skip the picker, only pre-fill
     \\                                      its query
-    \\                              force:  never spawn fzf. errors if there is no
+    \\                              force:  never open the picker. errors if there is no
     \\                                      exact match
     \\                              options: auto (default), ignore, force
     \\
@@ -175,14 +176,14 @@ const usage =
     \\    --no-continue             stop iterating a directory when a marker is found.
     \\                              opposite of --continue
     \\
-    \\    -f, --fullscreen          fullscreen the fzf picker window.
+    \\    -f, --fullscreen          fullscreen the picker window.
     \\
-    \\    --no-fullscreen           don't fullscreen the fzf picker window.
+    \\    --no-fullscreen           don't fullscreen the picker window.
     \\                              opposite of --fullscreen.
     \\
-    \\    -p, --preview <preview>   preview to use on fzf. e.g.: 'ls {}'
+    \\    -p, --preview <preview>   preview to use in the picker. e.g.: 'ls {}'
     \\
-    \\    --no-preview              equivalent to --preview=''. disables fzf preview
+    \\    --no-preview              equivalent to --preview=''. disables picker preview
     \\
     \\
     \\env:
@@ -692,7 +693,7 @@ fn search(ctx: Ctx, opts: SearchOpts) !void {
         return;
     }
 
-    // needed for concurrent so that we don't print to screen while fzf is running
+    // needed for concurrent so that we don't print to screen while the picker is running
     var walk_reporter: Io.Writer.Allocating = .init(arena);
 
     const strategy = opts.strategy orelse config.strategy;
@@ -714,7 +715,7 @@ fn search(ctx: Ctx, opts: SearchOpts) !void {
     const selection = (selection_err_union catch |err|
         switch (err) {
             error.NoProjectsFound => try ctx.exit("no projects found", .{}),
-            error.FzfNotFound => try ctx.exit("fzf binary not found in path", .{}),
+            error.NoTerminal => try ctx.exit("interactive selection requires a terminal", .{}),
             else => |e| return e,
         }) orelse return;
 
@@ -788,62 +789,18 @@ fn searchBlocking(ctx: Ctx, opts: WalkOpts, preview: []const u8) !?[]const u8 {
         if (matchProject(opts.query, projects)) |match| return match;
     }
 
-    var fzf_proc: FzfProc = undefined;
-    try fzf_proc.init(io, preview, opts.query, opts.fullscreen);
-    defer fzf_proc.deinit(io);
-
-    for (projects) |project| {
-        fzf_proc.stdin.interface.writeAll(project) catch return fzf_proc.stdin.err.?;
-        fzf_proc.stdin.interface.writeByte('\n') catch return fzf_proc.stdin.err.?;
-    }
-    try fzf_proc.stdin.flush();
-    fzf_proc.stdin.file.close(io);
-
-    return extractFzfSelection(io, arena, &fzf_proc.proc, &fzf_proc.stdout);
+    return picker.run(ctx, opts, preview, projects, null);
 }
 
-const SearchError = WalkError || FzfSpawnError || FzfExtractError || Io.ConcurrentError;
+const picker = @import("picker.zig");
 
-fn ReturnType(comptime function: anytype) type {
-    return @typeInfo(@TypeOf(function)).@"fn".return_type.?;
-}
-
-fn searchConcurrent(ctx: Ctx, opts: WalkOpts, preview: []const u8, reporter: *Io.Writer) SearchError!?[]const u8 {
-    const arena = ctx.arena;
-    const io = ctx.io;
-
-    var fzf_proc: FzfProc = undefined;
-    try fzf_proc.init(io, preview, opts.query, opts.fullscreen);
-    defer fzf_proc.deinit(io);
-
-    var queue_buf: [10][]const u8 = undefined;
-    var project_queue: Io.Queue([]const u8) = .init(&queue_buf);
-
-    const U = union(enum) {
-        walk: ReturnType(walkAndMatch),
-        extract: ReturnType(extractFzfSelection),
-    };
-
-    var select_buf: [std.meta.fieldNames(U).len]U = undefined;
-    var select: Io.Select(U) = .init(io, &select_buf);
-    defer select.cancelDiscard();
-
-    var feed_future = try io.concurrent(feedToFzf, .{ io, &project_queue, &fzf_proc.stdin });
-    defer feed_future.cancel(io);
-
-    try select.concurrent(.walk, walkAndMatch, .{ io, arena, opts, reporter, &project_queue });
-    try select.concurrent(.extract, extractFzfSelection, .{ io, arena, &fzf_proc.proc, &fzf_proc.stdout });
-
-    switch (try select.await()) {
-        .walk => |walk_match| {
-            const match = try walk_match;
-            if (match) |m| return m;
-            // fallback to fzf selection if no project matches exactly
-            const fzf_selection = try select.await();
-            return fzf_selection.extract;
-        },
-        .extract => |extracted| return try extracted,
-    }
+fn searchConcurrent(ctx: Ctx, opts: WalkOpts, preview: []const u8, reporter: *Io.Writer) !?[]const u8 {
+    var buf: [256][]const u8 = undefined;
+    var queue: Io.Queue([]const u8) = .init(&buf);
+    var future = try ctx.io.concurrent(walkAndMatch, .{ ctx.io, ctx.arena, opts, reporter, &queue });
+    defer _ = future.cancel(ctx.io) catch {};
+    defer queue.close(ctx.io);
+    return picker.run(ctx, opts, preview, &.{}, .{ .queue = &queue, .future = &future });
 }
 
 const WalkOpts = struct {
@@ -856,15 +813,16 @@ const WalkOpts = struct {
     fullscreen: bool,
 };
 
-const WalkError = error{NoProjectsFound} || walk.SearchError;
+pub const WalkError = error{NoProjectsFound} || walk.SearchError;
 
 fn walkAndMatch(
     io: Io,
     arena: Allocator,
     opts: WalkOpts,
     reporter: *Io.Writer,
-    project_queue: ?*Io.Queue([]const u8),
+    project_queue: *Io.Queue([]const u8),
 ) WalkError!?[]const u8 {
+    errdefer project_queue.close(io);
     const projects = try searchProjects(io, arena, opts, .fromWriter(reporter), project_queue);
     if (opts.match == .ignore) return null;
     return matchProject(opts.query, projects);
@@ -928,103 +886,6 @@ test matchProject {
     try std.testing.expectEqual(null, matchProject("bar", &.{"/foo-bar"}));
 
     try std.testing.expectEqual(null, matchProject("", &.{"/foo/bar/123"}));
-}
-
-const FzfProc = struct {
-    proc: process.Child,
-
-    stdin: Io.File.Writer,
-    stdout: Io.File.Reader,
-
-    stdin_buf: [64]u8 = undefined,
-    stdout_buf: [Io.Dir.max_path_bytes + 1]u8 = undefined,
-
-    fn init(self: *FzfProc, io: Io, preview: []const u8, query: []const u8, fullscreen: bool) FzfSpawnError!void {
-        const proc = try spawnFzf(io, preview, query, fullscreen);
-
-        self.* = .{
-            .proc = proc,
-            .stdin = proc.stdin.?.writerStreaming(io, &self.stdin_buf),
-            .stdout = proc.stdout.?.readerStreaming(io, &self.stdout_buf),
-        };
-
-        self.proc.stdin = null;
-    }
-
-    fn deinit(self: *FzfProc, io: Io) void {
-        const pid = self.proc.id orelse return;
-        defer self.proc.kill(io);
-        if (is_windows) return;
-
-        // let fzf restore the terminal state via graceful shutdown
-        std.posix.kill(pid, .TERM) catch return;
-        _ = self.proc.wait(io) catch return;
-    }
-};
-
-const FzfSpawnError = error{FzfNotFound} || process.SpawnError;
-
-fn spawnFzf(io: Io, preview: []const u8, query: []const u8, fullscreen: bool) !process.Child {
-    const height = if (fullscreen) "100%" else "40%";
-    return process.spawn(io, .{
-        .argv = &.{
-            "fzf",
-            "--header=choose a project",
-            "--reverse",
-            "--scheme=path",
-            "--height",
-            height,
-            "--preview-label=[ project files ]",
-            "--preview",
-            preview,
-            "--query",
-            query,
-        },
-        .stdin = .pipe,
-        .stdout = .pipe,
-    }) catch |err| switch (err) {
-        error.FileNotFound => return error.FzfNotFound,
-        else => |e| return e,
-    };
-}
-
-fn feedToFzf(io: Io, project_queue: *Io.Queue([]const u8), fzf_stdin: *Io.File.Writer) void {
-    defer fzf_stdin.file.close(io);
-    while (true) {
-        const project = project_queue.getOne(io) catch return;
-        // if write fails, it's likely due to fzf exiting early
-        fzf_stdin.interface.writeAll(project) catch return;
-        fzf_stdin.interface.writeByte('\n') catch return;
-        fzf_stdin.flush() catch return;
-    }
-}
-
-const fzf_no_match_sc: u8 = 1;
-const fzf_interrupt_sc: u8 = 130;
-
-const FzfExtractError = error{FzfBadTermination} ||
-    Allocator.Error || Io.File.Reader.Error || Io.Reader.DelimiterError || process.Child.WaitError;
-
-fn extractFzfSelection(
-    io: Io,
-    gpa: Allocator,
-    fzf_proc: *process.Child,
-    fzf_stdout: *Io.File.Reader,
-) FzfExtractError!?[]const u8 {
-    const selection = fzf_stdout.interface.takeDelimiterExclusive('\n') catch |err| switch (err) {
-        error.EndOfStream => null,
-        error.ReadFailed => return fzf_stdout.err.?,
-        else => |e| return e,
-    };
-
-    return switch (try fzf_proc.wait(io)) {
-        .exited => |code| switch (code) {
-            0 => try gpa.dupe(u8, selection orelse return null),
-            fzf_no_match_sc, fzf_interrupt_sc => null,
-            else => error.FzfBadTermination,
-        },
-        else => error.FzfBadTermination,
-    };
 }
 
 fn printEnv(ctx: Ctx, opts: EnvOpts) !void {
@@ -1130,7 +991,7 @@ fn editConfig(ctx: Ctx, opts: EditOpts) !void {
     defer proc.kill(io);
 
     const term = try proc.wait(io);
-    if (term.eql(.success)) return;
+    if (term.success()) return;
 
     const stderr = ctx.stderrW();
     stderr.print("bad termination while editing: {s} ", .{editor}) catch

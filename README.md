@@ -4,9 +4,14 @@ cli tool for searching and opening projects in tmux
 
 ## dependencies
 
-- [zig](https://ziglang.org/) 0.17.0 - for compiling `cs`
-- [fzf](https://github.com/junegunn/fzf) - project picker (native support is planned, removing dependency)
+- [zig](https://ziglang.org/) 0.17.1 - for compiling `cs`
 - [tmux](https://github.com/tmux/tmux) - for opening projects in a new tmux session
+
+The CLI uses [libvaxis](https://github.com/rockorager/libvaxis) for its built-in
+picker. Type to filter paths, use ↑/↓ or Ctrl-P/Ctrl-N to move, Enter to select,
+and Esc or Ctrl-C to cancel. Matches in project names rank ahead of matches in
+parent directories. Previews display plain text in terminals at least 48 columns
+wide. Use an unquoted `{}` in the preview command for the selected path.
 
 ## installation
 
@@ -196,7 +201,7 @@ example `config.json`:
 ```json
 {
   "markers": [".git", ".jj", ".csm"],
-  "preview": "eza {} -a1 --color=always --icons",
+  "preview": "eza {} -a1 --icons",
   "max_depth": 10
 }
 ```
@@ -296,9 +301,9 @@ search:
     -s, --strategy <strat>    strategy for how to search for projects.
                               concurrent: search for projects and attempt to
                                           match while also displaying paths
-                                          inside fzf
+                                          inside the picker
                               blocking:   first search for projects and then
-                                          spawn fzf if no match is found
+                                          open the picker if no match is found
                               the option can be chosen directly, e.g. --blocking
                               options: concurrent (default), blocking
 
@@ -310,10 +315,10 @@ search:
     --match <mode>            how to handle an exact project match for a query.
                               a match is when the query is the same as a project
                               name and it is unique between all found projects.
-                              auto:   skip the fzf picker on an exact match
-                              ignore: never skip the fzf picker, only pre-fill
+                              auto:   skip the picker on an exact match
+                              ignore: never skip the picker, only pre-fill
                                       its query
-                              force:  never spawn fzf. errors if there is no
+                              force:  never open the picker. errors if there is no
                                       exact match
                               options: auto (default), ignore, force
 
@@ -334,14 +339,14 @@ search:
     --no-continue             stop iterating a directory when a marker is found.
                               opposite of --continue
 
-    -f, --fullscreen          fullscreen the fzf picker window.
+    -f, --fullscreen          fullscreen the picker window.
 
-    --no-fullscreen           don't fullscreen the fzf picker window.
+    --no-fullscreen           don't fullscreen the picker window.
                               opposite of --fullscreen.
 
-    -p, --preview <preview>   preview to use on fzf. e.g.: 'ls {}'
+    -p, --preview <preview>   preview to use in the picker. e.g.: 'ls {}'
 
-    --no-preview              equivalent to --preview=''. disables fzf preview
+    --no-preview              equivalent to --preview=''. disables picker preview
 
 
 env:

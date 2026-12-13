@@ -168,7 +168,7 @@ fn parseFile(
         switch (err) {
             error.OutOfMemory => |e| return e,
             else => |e| {
-                try diag.dump(reporter, e, filename);
+                try reporter.print("{s}:{d}:{d}: {t}\n", .{ filename, diag.getLine(), diag.getColumn(), e });
                 try reporter.flush();
                 return null;
             },

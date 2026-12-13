@@ -10,6 +10,7 @@ pub fn build(b: *std.Build) !void {
     const use_llvm = b.option(bool, "llvm", "use llvm for executable, lib and tests");
     const link_libc = b.option(bool, "libc", "link libc for executable, lib and tests");
 
+    const vaxis = b.dependency("vaxis", .{ .target = target, .optimize = optimize }).module("vaxis");
     const mod = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
         .target = target,
@@ -19,6 +20,7 @@ pub fn build(b: *std.Build) !void {
 
     const options = b.addOptions();
     options.addOption(std.SemanticVersion, "cs_version", getVersion(b));
+    mod.addImport("vaxis", vaxis);
     mod.addOptions("options", options);
 
     const exe = b.addExecutable(.{
@@ -72,6 +74,7 @@ pub fn build(b: *std.Build) !void {
         }),
     });
 
+    exe_tests.root_module.addImport("vaxis", vaxis);
     exe_tests.root_module.addOptions("options", options);
 
     const run_exe_tests = b.addRunArtifact(exe_tests);
@@ -109,7 +112,7 @@ fn getVersion(b: *std.Build) std.SemanticVersion {
         .pre = "dev",
     };
 
-    const is_root = b.package.pkg_hash.len == 0;
+    const is_root = b.pkg_hash.len == 0;
     if (!is_root) {
         return default_version;
     }
