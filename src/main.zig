@@ -8,7 +8,7 @@ const walk = @import("walk/lib.zig");
 const mem = std.mem;
 const process = std.process;
 
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
