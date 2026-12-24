@@ -5,7 +5,7 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 const ArrayList = std.ArrayList;
 const Writer = Io.Writer;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const log = std.log.scoped(.cs);
 

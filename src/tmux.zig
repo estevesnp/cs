@@ -4,7 +4,7 @@ const process = std.process;
 const testing = std.testing;
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 pub const Action = enum { session, window };
 
