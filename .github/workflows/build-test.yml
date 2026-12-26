@@ -1,13 +1,12 @@
 name: Build and Test
 
-run-name: Build and run tests in ${{ github.event_name == 'pull_request' && github.head_ref || github.ref_name }}
+run-name: Build and run tests in ${{ github.head_ref || github.ref_name }}
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "0.18.x"]
   pull_request:
-    branches: ["main"]
-
+    branches: ["main", "0.18.x"]
   workflow_dispatch:
 
 jobs:
