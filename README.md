@@ -4,7 +4,7 @@ cli tool for searching and opening projects in tmux
 
 ## dependencies
 
-- [zig](https://ziglang.org/) 0.17.0 - for compiling `cs`
+- [zig](https://ziglang.org/) 0.18.xxx (zig main) - for compiling `cs`
 - [fzf](https://github.com/junegunn/fzf) - project picker (native support is planned, removing dependency)
 - [tmux](https://github.com/tmux/tmux) - for opening projects in a new tmux session
 
