@@ -109,7 +109,7 @@ fn getVersion(b: *std.Build) std.SemanticVersion {
         .pre = "dev",
     };
 
-    if (!b.package.isRoot()) {
+    if (!b.isRoot()) {
         return default_version;
     }
 

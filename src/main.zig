@@ -8,7 +8,7 @@ const walk = @import("walk/lib.zig");
 const mem = std.mem;
 const process = std.process;
 
-const assert = std.safety.assert;
+const assert = std.debug.assert;
 
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
@@ -1130,7 +1130,7 @@ fn editConfig(ctx: Ctx, opts: EditOpts) !void {
     defer proc.kill(io);
 
     const term = try proc.wait(io);
-    if (term.eql(.success)) return;
+    if (term.success()) return;
 
     const stderr = ctx.stderrW();
     stderr.print("bad termination while editing: {s} ", .{editor}) catch
