@@ -4,6 +4,7 @@ pub const default_project_markers = walk.default_project_markers;
 pub const default_max_depth = walk.default_max_depth;
 
 pub const searchProjects = walk.searchProjects;
+pub const searchProjectsInto = walk.searchProjectsInto;
 pub const freeProjects = walk.freeProjects;
 
 pub const Reporter = walk.Reporter;

@@ -76,7 +76,7 @@ fn searchProjects(
     const root_paths_bounded = try getBoundedCStringArray(arena, root_paths, root_count);
     const project_markers = try getBoundedCStringArray(arena, opts.project_markers, opts.markers_count);
 
-    var project_set = try walk.searchProjects(arena, io, root_paths_bounded, .{
+    var project_set = try walk.searchProjects(io, arena, root_paths_bounded, .{
         .max_depth = opts.max_depth,
         .project_markers = project_markers,
         .continue_on_marker = opts.continue_on_marker,

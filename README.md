@@ -64,7 +64,7 @@ pub fn main(init: std.process.Init) !void {
         .project_markers = &.{ ".git", ".csm" },
     };
 
-    var projects = try cs.searchProjects(gpa, io, roots, opts);
+    var projects = try cs.searchProjects(io, gpa, roots, opts);
     defer cs.freeProjects(gpa, &projects);
 
     std.debug.print("found projects:\n", .{});

@@ -20,8 +20,6 @@ pub const default_continue_on_marker = false;
 pub const SearchError = error{NoRootPaths} || Io.File.OpenError || Allocator.Error || Io.Cancelable;
 
 pub const SearchOpts = struct {
-    /// optional queue to send paths to
-    queue: ?*Io.Queue([]const u8) = null,
     /// optional reporter to
     reporter: Reporter = .none,
     /// max depth for searching for projects
@@ -59,10 +57,12 @@ pub const Reporter = union(enum) {
 };
 
 const Context = struct {
-    gpa: Allocator,
     io: Io,
+    gpa: Allocator,
 
-    projects: StringSet = .empty,
+    projects: *StringSet,
+    queue: ?*Io.Queue([]const u8),
+
     /// the path stack never owns the strings
     path_stack: ArrayList([]const u8) = .empty,
     to_check_stack: ArrayList([]const u8) = .empty,
@@ -71,26 +71,25 @@ const Context = struct {
     max_depth: usize,
     project_markers: []const []const u8,
     continue_on_marker: bool,
-    queue: ?*Io.Queue([]const u8),
     reporter: Reporter,
 
-    fn init(gpa: Allocator, io: Io, opts: SearchOpts) Context {
+    fn init(
+        io: Io,
+        gpa: Allocator,
+        projects: *StringSet,
+        queue: ?*Io.Queue([]const u8),
+        opts: SearchOpts,
+    ) Context {
         return .{
-            .gpa = gpa,
             .io = io,
+            .gpa = gpa,
+            .projects = projects,
+            .queue = queue,
             .max_depth = if (opts.max_depth < 0) default_max_depth else @intCast(opts.max_depth),
             .project_markers = if (opts.project_markers.len == 0) default_project_markers else opts.project_markers,
             .continue_on_marker = opts.continue_on_marker,
-            .queue = opts.queue,
             .reporter = opts.reporter,
         };
-    }
-
-    fn initWithRoot(gpa: Allocator, io: Io, root_path: []const u8, opts: SearchOpts) !Context {
-        var ctx: Context = .init(gpa, io, opts);
-        try ctx.path_stack.append(gpa, root_path);
-
-        return ctx;
     }
 
     fn changeRoot(self: *Context, root_path: []const u8) !void {
@@ -124,24 +123,8 @@ const Context = struct {
             gpa.free(field);
         }
         self.to_check_stack.deinit(gpa);
-
-        freeProjects(gpa, &self.projects);
     }
 };
-
-/// search for projects and return their full path as a set.
-/// if no arena is used, caller must free the return object. check `freeProjects`
-pub fn searchProjects(
-    gpa: Allocator,
-    io: Io,
-    root_paths: []const []const u8,
-    opts: SearchOpts,
-) SearchError!StringSet {
-    var ctx = try search(gpa, io, root_paths, opts);
-    defer ctx.deinit();
-
-    return ctx.projects.move();
-}
 
 /// frees the projects by freeing the keys and de-initing the backing map
 pub fn freeProjects(gpa: Allocator, projects: *StringSet) void {
@@ -151,11 +134,41 @@ pub fn freeProjects(gpa: Allocator, projects: *StringSet) void {
     projects.deinit(gpa);
 }
 
-fn search(gpa: Allocator, io: Io, root_paths: []const []const u8, opts: SearchOpts) SearchError!Context {
+/// search for projects and return their full path as a set.
+/// if no arena is used, caller must free the return object. check `freeProjects`
+pub fn searchProjects(
+    io: Io,
+    gpa: Allocator,
+    root_paths: []const []const u8,
+    opts: SearchOpts,
+) SearchError!StringSet {
+    var projects: StringSet = .empty;
+    errdefer freeProjects(gpa, &projects);
+
+    try searchProjectsInto(io, gpa, root_paths, &projects, null, opts);
+
+    return projects;
+}
+
+/// search for projects and insert their full paths into `projects`.
+/// the caller owns all inserted paths, including on error.
+/// if provided, `queue` receives borrowed paths as they are discovered
+/// and is closed when the search returns.
+/// for a simpler api, check `searchProjects`
+pub fn searchProjectsInto(
+    io: Io,
+    gpa: Allocator,
+    root_paths: []const []const u8,
+    projects: *StringSet,
+    queue: ?*Io.Queue([]const u8),
+    opts: SearchOpts,
+) SearchError!void {
+    defer if (queue) |q| q.close(io);
+
     if (root_paths.len == 0) return SearchError.NoRootPaths;
 
-    var ctx: Context = .init(gpa, io, opts);
-    errdefer ctx.deinit();
+    var ctx: Context = .init(io, gpa, projects, queue, opts);
+    defer ctx.deinit();
 
     for (root_paths) |root_path| {
         var root_dir = Io.Dir.openDirAbsolute(io, root_path, .{ .iterate = true }) catch |err| switch (err) {
@@ -174,10 +187,6 @@ fn search(gpa: Allocator, io: Io, root_paths: []const []const u8, opts: SearchOp
         try ctx.changeRoot(root_path);
         try searchDir(&ctx, root_dir, 0);
     }
-
-    if (ctx.queue) |queue| queue.close(io);
-
-    return ctx;
 }
 
 fn safeDirIterNext(io: Io, iter: *Io.Dir.Iterator) !?Io.Dir.Entry {
@@ -509,7 +518,7 @@ test "searchProjects reports properly on non-existing roots" {
     var allocating_writer: Writer.Allocating = .init(gpa);
     defer allocating_writer.deinit();
 
-    var projects = try searchProjects(gpa, testing.io, root_paths, .{ .reporter = .fromWriter(&allocating_writer.writer) });
+    var projects = try searchProjects(testing.io, gpa, root_paths, .{ .reporter = .fromWriter(&allocating_writer.writer) });
     defer freeProjects(gpa, &projects);
 
     try testing.expectEqual(1, projects.count());
@@ -543,11 +552,12 @@ fn test_assertProjects(
     var queue: Io.Queue([]const u8) = .init(&queue_buf);
     defer queue.close(testing.io);
 
-    var project_set = try searchProjects(testing_allocator, testing.io, roots, .{
-        .queue = &queue,
+    var project_set: StringSet = .empty;
+    defer freeProjects(testing_allocator, &project_set);
+
+    try searchProjectsInto(testing.io, testing_allocator, roots, &project_set, &queue, .{
         .continue_on_marker = continue_on_marker,
     });
-    defer freeProjects(testing_allocator, &project_set);
 
     const returned_projects = project_set.keys();
     try testing.expectEqual(expected_projects.len, returned_projects.len);

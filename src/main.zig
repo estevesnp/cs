@@ -800,7 +800,7 @@ fn searchConcurrent(ctx: Ctx, opts: WalkOpts, reporter: *Io.Writer) SearchError!
     defer select.cancelDiscard();
     defer project_queue.close(io);
 
-    try select.concurrent(.walk, walkAndMatch, .{ io, arena, opts, reporter, &project_queue });
+    try select.concurrent(.walk, walkAndMatch, .{ io, arena, opts, &project_queue, reporter });
     try select.concurrent(.picker, runPicker, .{ io, arena, .{ .queue = &project_queue }, opts.query, opts.fullscreen });
 
     switch (try select.await()) {
@@ -811,10 +811,7 @@ fn searchConcurrent(ctx: Ctx, opts: WalkOpts, reporter: *Io.Writer) SearchError!
             const selection = try select.await();
             return try selection.picker;
         },
-        .picker => |selection| {
-            const path = (try selection) orelse return null;
-            return try arena.dupe(u8, path);
-        },
+        .picker => |selection| return try selection,
     }
 }
 
@@ -849,8 +846,8 @@ fn walkAndMatch(
     io: Io,
     arena: Allocator,
     opts: WalkOpts,
-    reporter: *Io.Writer,
     project_queue: ?*Io.Queue([]const u8),
+    reporter: *Io.Writer,
 ) WalkError!?[]const u8 {
     const projects = try searchProjects(io, arena, opts, .fromWriter(reporter), project_queue);
     if (opts.match == .ignore) return null;
@@ -864,13 +861,15 @@ fn searchProjects(
     reporter: walk.Reporter,
     project_queue: ?*Io.Queue([]const u8),
 ) WalkError![]const []const u8 {
-    const project_set = try walk.searchProjects(arena, io, opts.roots, .{
+    var project_set: walk.StringSet = .empty;
+
+    try walk.searchProjectsInto(io, arena, opts.roots, &project_set, project_queue, .{
         .reporter = reporter,
-        .queue = project_queue,
         .project_markers = opts.markers,
         .continue_on_marker = opts.continue_on_marker,
         .max_depth = @intCast(opts.max_depth),
     });
+
     if (project_set.count() == 0) return error.NoProjectsFound;
     return project_set.keys();
 }
