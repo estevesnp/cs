@@ -159,6 +159,7 @@ fn search(gpa: Allocator, io: Io, root_paths: []const []const u8, opts: SearchOp
 
     for (root_paths) |root_path| {
         var root_dir = Io.Dir.openDirAbsolute(io, root_path, .{ .iterate = true }) catch |err| switch (err) {
+            error.Canceled => |e| return e,
             error.FileNotFound => {
                 ctx.reporter.report("root {s} not found, skipping", .{root_path});
                 continue;
@@ -179,6 +180,13 @@ fn search(gpa: Allocator, io: Io, root_paths: []const []const u8, opts: SearchOp
     return ctx;
 }
 
+fn safeDirIterNext(io: Io, iter: *Io.Dir.Iterator) !?Io.Dir.Entry {
+    return iter.next(io) catch |err| switch (err) {
+        error.Canceled => |e| e,
+        else => null,
+    };
+}
+
 fn searchDir(ctx: *Context, dir: Io.Dir, depth: usize) SearchError!void {
     const gpa = ctx.gpa;
     const io = ctx.io;
@@ -190,18 +198,23 @@ fn searchDir(ctx: *Context, dir: Io.Dir, depth: usize) SearchError!void {
     const to_check_start_idx = ctx.to_check_stack.items.len;
 
     var iter = dir.iterate();
-    while (iter.next(io) catch null) |inner| {
+    while (try safeDirIterNext(io, &iter)) |inner| {
         if (anyEql(ctx.project_markers, inner.name)) {
             const path_name = try Io.Dir.path.joinZ(gpa, ctx.path_stack.items);
-            errdefer gpa.free(path_name);
 
-            const gop = try ctx.projects.getOrPut(gpa, path_name);
+            const gop = ctx.projects.getOrPut(gpa, path_name) catch |err| {
+                gpa.free(path_name);
+                return err;
+            };
 
             if (gop.found_existing) {
                 // a key was already allocated, this one needs to be freed
                 gpa.free(path_name);
             } else {
-                if (ctx.queue) |queue| queue.putOne(io, path_name) catch {};
+                if (ctx.queue) |queue| queue.putOne(io, path_name) catch |err| switch (err) {
+                    error.Canceled => |e| return e,
+                    error.Closed => {},
+                };
             }
 
             if (!ctx.continue_on_marker) {
@@ -227,12 +240,15 @@ fn searchDir(ctx: *Context, dir: Io.Dir, depth: usize) SearchError!void {
         try ctx.path_stack.append(gpa, to_check);
         defer _ = ctx.path_stack.pop();
 
-        var dir_to_check = dir.openDir(io, to_check, .{ .iterate = true }) catch |err| {
-            ctx.reporter.report(
-                "error opening {f} ({t}), skipping",
-                .{ Io.Dir.path.fmtJoin(ctx.path_stack.items), err },
-            );
-            continue;
+        var dir_to_check = dir.openDir(io, to_check, .{ .iterate = true }) catch |err| switch (err) {
+            error.Canceled => |e| return e,
+            else => {
+                ctx.reporter.report(
+                    "error opening {f} ({t}), skipping",
+                    .{ Io.Dir.path.fmtJoin(ctx.path_stack.items), err },
+                );
+                continue;
+            },
         };
         defer dir_to_check.close(io);
 

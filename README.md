@@ -5,8 +5,7 @@ cli tool for searching and opening projects in tmux
 ## dependencies
 
 - [zig](https://ziglang.org/) 0.17.1 - for compiling `cs`
-- [fzf](https://github.com/junegunn/fzf) - project picker (native support is planned, removing dependency)
-- [tmux](https://github.com/tmux/tmux) - for opening projects in a new tmux session
+- [tmux](https://github.com/tmux/tmux) - (OPTIONAL) for opening projects in a new tmux session
 
 ## installation
 
@@ -167,13 +166,13 @@ no need to call `require("cs").setup`.
 
 ```lua
 require("cs").setup({
-  preview = jit.os == "Windows" and "dir {}" or "ls {}",
   roots = {},
   markers = { ".git", ".jj" },
   continue_on_marker = false,
   max_depth = 5,
 
   -- options not fetched from `cs env --full`
+  preview = jit.os == "Windows" and "dir {}" or "ls {}",
   action = "open",
   prompt = "choose a project> ",
 })
@@ -196,7 +195,6 @@ example `config.json`:
 ```json
 {
   "markers": [".git", ".jj", ".csm"],
-  "preview": "eza {} -a1 --color=always --icons",
   "max_depth": 10
 }
 ```
@@ -261,8 +259,8 @@ cs shell nu | save -f ($nu.default-config-dir | path join "autoload" "_cs_integr
 here are some useful binds to display a popup window with cs:
 
 ```tmux
-bind C-o display-popup -E "cs search --session --fullscreen --no-preview"
-bind C-w display-popup -E "cs search --window --fullscreen --no-preview"
+bind C-o display-popup -E "cs search --session --fullscreen"
+bind C-w display-popup -E "cs search --window --fullscreen"
 ```
 
 ## usage
@@ -296,9 +294,9 @@ search:
     -s, --strategy <strat>    strategy for how to search for projects.
                               concurrent: search for projects and attempt to
                                           match while also displaying paths
-                                          inside fzf
+                                          inside fuzzy picker
                               blocking:   first search for projects and then
-                                          spawn fzf if no match is found
+                                          run the picker if no match is found
                               the option can be chosen directly, e.g. --blocking
                               options: concurrent (default), blocking
 
@@ -310,11 +308,11 @@ search:
     --match <mode>            how to handle an exact project match for a query.
                               a match is when the query is the same as a project
                               name and it is unique between all found projects.
-                              auto:   skip the fzf picker on an exact match
-                              ignore: never skip the fzf picker, only pre-fill
+                              auto:   skip the picker on an exact match
+                              ignore: never skip the picker, only pre-fill
                                       its query
-                              force:  never spawn fzf. errors if there is no
-                                      exact match
+                              force:  never spawn the picker. errors if there
+                                      is no exact match
                               options: auto (default), ignore, force
 
     -r, --root <root> ...     set which roots to search from.
@@ -334,14 +332,10 @@ search:
     --no-continue             stop iterating a directory when a marker is found.
                               opposite of --continue
 
-    -f, --fullscreen          fullscreen the fzf picker window.
+    -f, --fullscreen          fullscreen the picker window
 
-    --no-fullscreen           don't fullscreen the fzf picker window.
+    --no-fullscreen           don't fullscreen the picker window.
                               opposite of --fullscreen.
-
-    -p, --preview <preview>   preview to use on fzf. e.g.: 'ls {}'
-
-    --no-preview              equivalent to --preview=''. disables fzf preview
 
 
 env:

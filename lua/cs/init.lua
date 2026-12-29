@@ -73,10 +73,10 @@ local function get_env_opts()
 
     cache.env_opts = {
       continue_on_marker = continue_on_marker,
-      preview = config.preview or default_opts.preview,
       roots = env.roots or default_opts.roots,
       markers = config.markers or default_opts.markers,
       max_depth = config.max_depth or default_opts.max_depth,
+      preview = default_opts.preview,
       action = default_opts.action,
       prompt = default_opts.prompt,
     }

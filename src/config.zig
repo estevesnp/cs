@@ -58,7 +58,6 @@ pub const Config = struct {
     action: Action = .session,
     match: MatchMode = .auto,
     fullscreen: bool = false,
-    preview: []const u8 = if (is_windows) "dir {}" else "ls {}",
     edit_mode: EditMode = .config,
 };
 
@@ -168,7 +167,7 @@ fn parseFile(
         switch (err) {
             error.OutOfMemory => |e| return e,
             else => |e| {
-                try reporter.print("error parsing json ({t}): {s}:{d}:{d}\n", .{e, filename, diag.getLine(), diag.getColumn()});
+                try reporter.print("error parsing json ({t}): {s}:{d}:{d}\n", .{ e, filename, diag.getLine(), diag.getColumn() });
                 try reporter.flush();
                 return null;
             },

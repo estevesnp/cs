@@ -3,7 +3,12 @@
     .version = "0.0.0",
     .fingerprint = 0xc6050a1d6e440694,
     .minimum_zig_version = "0.17.1",
-    .dependencies = .{},
+    .dependencies = .{
+        .pluck = .{
+            .url = "git+https://github.com/estevesnp/pluck.git#473474c029ae7158439074d6ac257bd6047e91fb",
+            .hash = "pluck-0.0.1-vQCIzotAAACDAzrzxJ9s-SV6IUEkJPUbnOMjzln1sxSL",
+        },
+    },
     .paths = .{
         "build.zig",
         "build.zig.zon",

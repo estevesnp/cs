@@ -10,11 +10,19 @@ pub fn build(b: *std.Build) !void {
     const use_llvm = b.option(bool, "llvm", "use llvm for executable, lib and tests");
     const link_libc = b.option(bool, "libc", "link libc for executable, lib and tests");
 
+    const pluck = b.dependency("pluck", .{
+        .target = target,
+        .optimize = optimize,
+    });
+
     const mod = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
         .target = target,
         .optimize = optimize,
         .link_libc = link_libc,
+        .imports = &.{
+            .{ .name = "pluck", .module = pluck.module("pluck") },
+        },
     });
 
     const options = b.addOptions();
@@ -69,6 +77,9 @@ pub fn build(b: *std.Build) !void {
             .target = target,
             .optimize = optimize,
             .link_libc = link_libc,
+            .imports = &.{
+                .{ .name = "pluck", .module = pluck.module("pluck") },
+            },
         }),
     });
 
